@@ -1,5 +1,6 @@
 import html
 import json
+import re
 import time
 import cv2
 import numpy as np
@@ -30,13 +31,11 @@ st.markdown(
         font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
     }
 
-    /* Keep top header transparent so sidebar toggle remains usable */
     header[data-testid="stHeader"] {
         background: transparent;
     }
     #MainMenu, footer { visibility: hidden; }
 
-    /* Main workspace subtle warm cream */
     .stApp {
         background-color: #FAF6F0;
     }
@@ -255,6 +254,72 @@ st.markdown(
         border-radius: 999px;
     }
 
+    /* ---------- RECOGNIZED NUMBERS & EXPRESSION READOUT ---------- */
+    .readout-card {
+        background: #FFFFFF;
+        border: 1px solid #E6DED2;
+        border-radius: 22px;
+        padding: 1rem 1.2rem;
+        margin-bottom: 0.85rem;
+        box-shadow: 0 4px 16px rgba(27, 24, 25, 0.035);
+    }
+    .readout-split {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 0.85rem;
+        align-items: start;
+    }
+    .readout-pane {
+        background: #FAF6F0;
+        border: 1px solid #EAE2D6;
+        border-radius: 14px;
+        padding: 0.7rem 0.9rem;
+        min-height: 76px;
+    }
+    .readout-kicker {
+        font-size: 0.69rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #7D736B;
+        margin-bottom: 0.35rem;
+    }
+    .readout-expr {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 1.4rem;
+        font-weight: 600;
+        color: #1B1819;
+        letter-spacing: 0.01em;
+        word-break: break-word;
+    }
+    .readout-muted {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 0.86rem;
+        color: #8A8078;
+        font-style: italic;
+    }
+    .num-badge-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.38rem;
+        align-items: center;
+    }
+    .num-badge {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 1.02rem;
+        font-weight: 600;
+        background: #1B1819;
+        color: #FAF6F0;
+        padding: 2px 11px;
+        border-radius: 999px;
+    }
+    .readout-sub {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        color: #6B625B;
+        margin-top: 0.45rem;
+    }
+
     /* ---------- BENTO 2x2 CARDS ---------- */
     .bento-grid {
         display: grid;
@@ -403,7 +468,6 @@ st.markdown(
         transform: translateY(-1px);
     }
 
-    /* Rounded tabs */
     button[data-baseweb="tab"] {
         font-family: 'Plus Jakarta Sans', sans-serif;
         font-weight: 600;
@@ -414,7 +478,6 @@ st.markdown(
         color: #1B1819;
     }
 
-    /* Rounded images */
     [data-testid="stImage"] img {
         border-radius: 14px;
         border: 1px solid #E5DDD1;
@@ -474,6 +537,15 @@ SYMBOL_MAP = {
     "ascii_124": "|",
 }
 
+DISPLAY_MAP = {
+    "times": "×",
+    "div": "÷",
+    "forward_slash": "/",
+    "plus": "+",
+    "minus": "-",
+    "ascii_124": "|",
+}
+
 PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
 
 # ==========================================
@@ -497,8 +569,18 @@ def merge_overlapping_boxes(boxes, overlap_thresh=0.4):
     return [tuple(b) for b in merged]
 
 
+def extract_readout(symbols):
+    display_tokens = [DISPLAY_MAP.get(str(s), str(s)) for s in symbols]
+    raw = "".join(display_tokens)
+    spaced = re.sub(r"([+\-×÷=/])", r" \1 ", raw)
+    spaced = re.sub(r"\s+", " ", spaced).strip()
+    numbers = re.findall(r"\d+(?:\.\d+)?", raw)
+    raw_digits = [str(s) for s in symbols if str(s).isdigit()]
+    return spaced, numbers, raw_digits
+
+
 def evaluate_expression(symbols):
-    mapped = [SYMBOL_MAP.get(s, s) for s in symbols]
+    mapped = [SYMBOL_MAP.get(str(s), str(s)) for s in symbols]
     expr_str = "".join(mapped)
     if "=" in expr_str:
         return expr_str, None
@@ -511,6 +593,56 @@ def evaluate_expression(symbols):
         return sp.latex(expr), str(sp.simplify(expr))
     except Exception:
         return expr_str, None
+
+
+def render_readout_card(spaced_expr=None, numbers=None, raw_digits=None):
+    if spaced_expr is None:
+        st.markdown(
+            """
+            <div class="readout-card">
+                <div class="readout-split">
+                    <div class="readout-pane">
+                        <div class="readout-kicker">Recognized Expression</div>
+                        <div class="readout-muted">Waiting for your strokes…</div>
+                    </div>
+                    <div class="readout-pane">
+                        <div class="readout-kicker">Recognized Numbers</div>
+                        <div class="readout-muted">Digits appear here clearly</div>
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
+
+    expr_html = html.escape(spaced_expr) if spaced_expr else "—"
+    if numbers:
+        badges = "".join(f'<span class="num-badge">{html.escape(n)}</span>' for n in numbers)
+        num_content = f'<div class="num-badge-row">{badges}</div>'
+        if raw_digits and len(raw_digits) != len(numbers):
+            joined_digits = ", ".join(html.escape(d) for d in raw_digits)
+            num_content += f'<div class="readout-sub">Individual digits: {joined_digits}</div>'
+    else:
+        num_content = '<div class="readout-muted">No digits detected</div>'
+
+    st.markdown(
+        f"""
+        <div class="readout-card">
+            <div class="readout-split">
+                <div class="readout-pane">
+                    <div class="readout-kicker">Recognized Expression</div>
+                    <div class="readout-expr">{expr_html}</div>
+                </div>
+                <div class="readout-pane">
+                    <div class="readout-kicker">Recognized Numbers</div>
+                    {num_content}
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_bento_grid(sym_val, sym_sub, conf_val, conf_sub, lat_val, lat_sub, status_val, status_sub):
@@ -666,6 +798,7 @@ with left_col:
 with right_col:
     if run_btn:
         if canvas_result.image_data is None:
+            render_readout_card()
             render_bento_grid("—", "No input", "—", "Average", "—", "CPU pass", "Idle", "Draw first")
             st.warning("Sketch a formula on the drafting canvas first.")
         else:
@@ -678,6 +811,7 @@ with right_col:
             boxes = [cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 20]
 
             if not boxes:
+                render_readout_card()
                 render_bento_grid("0", "Detected", "—", "Average", "—", "CPU pass", "Empty", "Try again")
                 st.warning("No symbols detected. Try drawing with slightly firmer strokes.")
             else:
@@ -685,7 +819,7 @@ with right_col:
                 annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
                 symbols, confs = [], []
 
-                for i, (x, y, w, h) in enumerate(boxes):
+                for x, y, w, h in boxes:
                     crop = gray[y:y+h, x:x+w]
                     size = max(w, h) + 4
                     square = np.full((size, size), 255, dtype=np.uint8)
@@ -705,7 +839,6 @@ with right_col:
                     symbols.append(sym)
                     confs.append(conf_pct)
 
-                    # Designer-styled bounding box with buttercream label chip
                     cv2.rectangle(annotated, (x, y), (x + w, y + h), (27, 24, 25), 2)
                     label = f"{sym} {conf_pct:.0f}%"
                     (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
@@ -718,7 +851,10 @@ with right_col:
 
                 latency_ms = (time.perf_counter() - t0) * 1000
                 avg_conf = sum(confs) / len(confs)
+                spaced_expr, numbers, raw_digits = extract_readout(symbols)
                 latex_expr, result = evaluate_expression(symbols)
+
+                render_readout_card(spaced_expr, numbers, raw_digits)
 
                 render_bento_grid(
                     f"{len(symbols)}",
@@ -769,6 +905,7 @@ with right_col:
                     )
                     st.markdown(bars_html, unsafe_allow_html=True)
     else:
+        render_readout_card()
         render_bento_grid(
             "—",
             "Awaiting strokes",
@@ -788,7 +925,7 @@ with right_col:
                 </p>
                 <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
                     Draw on the grid canvas and press <strong>Recognize & Solve</strong> to view the
-                    rendered LaTeX expression, per-symbol pastel chips, bounding-box crops, and CPU timing.
+                    recognized numbers, LaTeX output, pastel token chips, bounding boxes, and CPU timing.
                 </p>
                 """,
                 unsafe_allow_html=True,
