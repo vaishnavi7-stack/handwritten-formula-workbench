@@ -1,3 +1,4 @@
+import html
 import json
 import time
 import cv2
@@ -11,103 +12,412 @@ from streamlit_drawable_canvas import st_canvas
 from torchvision import transforms
 
 st.set_page_config(
-    page_title="Handwritten Formula Workbench",
+    page_title="Formula Studio — Handwritten Math Workbench",
     page_icon="∑",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 # ==========================================
-# CUSTOM STYLING
+# CUSTOM WHIMSY + FORMAL STUDIO CSS
 # ==========================================
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400;1,9..144,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
     html, body, [class*="css"] {
-        font-family: 'Inter', sans-serif;
+        font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
     }
-    .block-container {
-        padding-top: 2rem;
-        padding-bottom: 2rem;
-        max-width: 1180px;
+
+    /* Keep top header transparent so sidebar toggle remains usable */
+    header[data-testid="stHeader"] {
+        background: transparent;
     }
     #MainMenu, footer { visibility: hidden; }
 
-    .hero-badge {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 999px;
-        background: #EAE6DF;
-        color: #3F3F46;
-        font-size: 0.78rem;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-        margin-bottom: 0.6rem;
+    /* Main workspace subtle warm cream */
+    .stApp {
+        background-color: #FAF6F0;
     }
-    .hero-title {
-        font-size: 2.1rem;
-        font-weight: 700;
+    .block-container {
+        padding-top: 1.75rem;
+        padding-bottom: 2.5rem;
+        max-width: 1180px;
+    }
+
+    /* ---------- DARK ESPRESSO SIDEBAR ---------- */
+    section[data-testid="stSidebar"] {
+        background-color: #1B1819;
+        border-right: 1px solid #2C2728;
+    }
+    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] span,
+    section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
+        color: #EDE7DF !important;
+    }
+    .sb-brand {
+        font-family: 'Fraunces', Georgia, serif;
+        font-size: 1.65rem;
+        font-weight: 600;
+        color: #FAF6F0;
         letter-spacing: -0.02em;
-        margin: 0 0 0.25rem 0;
-        color: #18181B;
+        margin: 0.25rem 0 0.1rem 0;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+    }
+    .sb-brand-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: #F2CBE2;
+        display: inline-block;
+    }
+    .sb-tagline {
+        font-size: 0.78rem;
+        color: #A29992;
+        margin-bottom: 1.25rem;
+    }
+    .sb-section {
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.09em;
+        color: #8C827B;
+        margin: 1.2rem 0 0.55rem 0;
+        padding-top: 0.9rem;
+        border-top: 1px solid #2E292A;
+    }
+    .sb-spec-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+    .sb-spec {
+        background: #252122;
+        border: 1px solid #332D2E;
+        border-radius: 12px;
+        padding: 0.55rem 0.65rem;
+    }
+    .sb-spec-val {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #FAF6F0;
+    }
+    .sb-spec-lbl {
+        font-size: 0.68rem;
+        color: #9A9088;
+        margin-top: 1px;
+    }
+    .sb-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        margin-top: 0.35rem;
+    }
+    .sb-chip {
+        background: #272324;
+        border: 1px solid #3A3334;
+        color: #E7DFD5;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+    }
+
+    /* ---------- HEADER / GREETING ---------- */
+    .top-pill-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+        background: #FFFFFF;
+        border: 1px solid #E9E2D7;
+        border-radius: 999px;
+        padding: 0.45rem 0.9rem 0.45rem 0.65rem;
+        margin-bottom: 1.25rem;
+        box-shadow: 0 2px 8px rgba(27, 24, 25, 0.03);
+    }
+    .pill-left {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        font-size: 0.8rem;
+        color: #3E3A37;
+        font-weight: 500;
+    }
+    .pill-badge-pink {
+        background: #F4D2E6;
+        color: #1B1819;
+        font-weight: 600;
+        font-size: 0.74rem;
+        padding: 3px 11px;
+        border-radius: 999px;
+    }
+    .pill-tags {
+        display: flex;
+        gap: 0.35rem;
+        flex-wrap: wrap;
+    }
+    .pill-tag {
+        background: #F4EFE7;
+        color: #564F49;
+        font-size: 0.72rem;
+        font-weight: 500;
+        padding: 3px 10px;
+        border-radius: 999px;
+    }
+    .pill-tag-dark {
+        background: #1B1819;
+        color: #FAF6F0;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 3px 11px;
+        border-radius: 999px;
+    }
+
+    .hero-title {
+        font-family: 'Fraunces', Georgia, serif;
+        font-size: 2.35rem;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        line-height: 1.1;
+        color: #1B1819;
+        margin: 0 0 0.3rem 0;
+    }
+    .hero-title em {
+        font-style: italic;
+        font-weight: 400;
+        color: #5A504A;
     }
     .hero-sub {
-        color: #52525B;
-        font-size: 0.98rem;
-        margin-bottom: 1.5rem;
+        font-size: 0.94rem;
+        color: #6B625B;
+        margin: 0 0 1.25rem 0;
     }
-    .result-card {
-        background: #FFFFFF;
-        border: 1px solid #E4E1DA;
-        border-radius: 14px;
-        padding: 1.25rem 1.5rem;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-        margin-bottom: 1rem;
+
+    /* ---------- DRAFTING GRID CANVAS SHELL ---------- */
+    .st-key-canvas_shell {
+        background-color: #FFFDF9;
+        background-image:
+            linear-gradient(rgba(27, 24, 25, 0.045) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(27, 24, 25, 0.045) 1px, transparent 1px);
+        background-size: 20px 20px;
+        border: 1px solid #E5DDD1 !important;
+        border-radius: 22px !important;
+        padding: 1rem 1rem 0.9rem 1rem !important;
+        box-shadow: 0 4px 18px rgba(27, 24, 25, 0.035);
     }
-    .card-label {
-        font-size: 0.75rem;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: #71717A;
-        margin-bottom: 0.4rem;
-    }
-    .metric-row {
+    .canvas-header {
         display: flex;
-        gap: 0.75rem;
-        margin-bottom: 1rem;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.55rem;
     }
-    .metric-box {
-        flex: 1;
-        background: #FFFFFF;
-        border: 1px solid #E4E1DA;
-        border-radius: 12px;
-        padding: 0.8rem 1rem;
+    .canvas-title {
+        font-family: 'Fraunces', Georgia, serif;
+        font-size: 1.05rem;
+        font-weight: 500;
+        color: #1B1819;
     }
-    .metric-val {
+    .canvas-dots {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .hint-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        align-items: center;
+        margin-top: 0.65rem;
+    }
+    .hint-lbl {
+        font-size: 0.74rem;
+        color: #7D736B;
+        font-weight: 600;
+        margin-right: 0.15rem;
+    }
+    .hint-pill {
         font-family: 'JetBrains Mono', monospace;
-        font-size: 1.15rem;
-        font-weight: 600;
-        color: #18181B;
+        font-size: 0.73rem;
+        background: #F3EDE4;
+        color: #3C3632;
+        border: 1px solid #E3DACE;
+        padding: 2px 9px;
+        border-radius: 999px;
     }
-    .metric-lbl {
-        font-size: 0.75rem;
-        color: #71717A;
+
+    /* ---------- BENTO 2x2 CARDS ---------- */
+    .bento-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+        margin-bottom: 0.85rem;
     }
-    div.stButton > button[kind="primary"] {
-        background-color: #18181B;
-        color: #FFFFFF;
-        border: none;
-        border-radius: 10px;
-        padding: 0.6rem 1.25rem;
+    .bento-card {
+        position: relative;
+        overflow: hidden;
+        border-radius: 20px;
+        padding: 1rem 1.15rem;
+        min-height: 108px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        border: 1px solid rgba(27, 24, 25, 0.05);
+        box-shadow: 0 3px 10px rgba(27, 24, 25, 0.03);
+    }
+    .bento-yellow { background: #F5E28B; }
+    .bento-sky    { background: #BFD6F6; }
+    .bento-sage   { background: #BAC58B; }
+    .bento-blush  { background: #F2CBE2; }
+
+    .bento-glyph {
+        position: absolute;
+        right: 10px;
+        bottom: -14px;
+        font-family: 'Fraunces', Georgia, serif;
+        font-size: 4.5rem;
+        font-weight: 500;
+        line-height: 1;
+        color: rgba(27, 24, 25, 0.075);
+        pointer-events: none;
+        user-select: none;
+    }
+    .bento-label {
+        font-family: 'Fraunces', Georgia, serif;
+        font-size: 0.96rem;
+        font-weight: 500;
+        color: #1B1819;
+        position: relative;
+        z-index: 1;
+    }
+    .bento-value {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 1.5rem;
         font-weight: 600;
+        color: #1B1819;
+        letter-spacing: -0.02em;
+        position: relative;
+        z-index: 1;
+        margin-top: 0.25rem;
+    }
+    .bento-sub {
+        font-size: 0.72rem;
+        font-weight: 500;
+        color: rgba(27, 24, 25, 0.65);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        position: relative;
+        z-index: 1;
+    }
+
+    /* ---------- RESULT & TOKEN CARDS ---------- */
+    .st-key-result_card {
+        background: #FFFFFF;
+        border: 1px solid #E6DED2 !important;
+        border-radius: 22px !important;
+        padding: 1.15rem 1.25rem !important;
+        box-shadow: 0 4px 16px rgba(27, 24, 25, 0.035);
+    }
+    .card-kicker {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #7D736B;
+        margin-bottom: 0.3rem;
+    }
+    div[data-testid="stLatex"] {
+        background: #FAF6F0;
+        border: 1px dashed #DFD6C8;
+        border-radius: 14px;
+        padding: 0.7rem 0.9rem;
+        margin: 0.35rem 0 0.7rem 0;
+    }
+    .token-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.35rem;
+    }
+    .token-pill {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.76rem;
+        font-weight: 500;
+        color: #1B1819;
+        padding: 4px 11px;
+        border-radius: 999px;
+        border: 1px solid rgba(27, 24, 25, 0.06);
+    }
+
+    /* ---------- CUSTOM PASTEL CONFIDENCE BARS ---------- */
+    .bar-row {
+        margin-bottom: 0.6rem;
+    }
+    .bar-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #2B2624;
+        margin-bottom: 0.25rem;
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .bar-track {
         width: 100%;
-        transition: all 0.15s ease;
+        height: 11px;
+        border-radius: 999px;
+        background: #EFE9DF;
+        overflow: hidden;
+    }
+    .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+    }
+
+    /* ---------- PRIMARY PILL BUTTON ---------- */
+    div.stButton > button[kind="primary"] {
+        background-color: #1B1819;
+        color: #FAF6F0;
+        border: none;
+        border-radius: 999px;
+        padding: 0.68rem 1.4rem;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-weight: 600;
+        font-size: 0.92rem;
+        letter-spacing: 0.01em;
+        width: 100%;
+        box-shadow: 0 4px 12px rgba(27, 24, 25, 0.14);
+        transition: transform 0.12s ease, background-color 0.15s ease;
     }
     div.stButton > button[kind="primary"]:hover {
-        background-color: #3F3F46;
+        background-color: #363031;
+        transform: translateY(-1px);
+    }
+
+    /* Rounded tabs */
+    button[data-baseweb="tab"] {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-weight: 600;
+        font-size: 0.85rem;
+        color: #6B625B;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #1B1819;
+    }
+
+    /* Rounded images */
+    [data-testid="stImage"] img {
+        border-radius: 14px;
+        border: 1px solid #E5DDD1;
     }
     </style>
     """,
@@ -164,6 +474,8 @@ SYMBOL_MAP = {
     "ascii_124": "|",
 }
 
+PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
+
 # ==========================================
 # 2. SEGMENTATION & EVALUATION HELPERS
 # ==========================================
@@ -201,52 +513,161 @@ def evaluate_expression(symbols):
         return expr_str, None
 
 
+def render_bento_grid(sym_val, sym_sub, conf_val, conf_sub, lat_val, lat_sub, status_val, status_sub):
+    st.markdown(
+        f"""
+        <div class="bento-grid">
+            <div class="bento-card bento-yellow">
+                <div class="bento-glyph">∑</div>
+                <div class="bento-label">Symbols:</div>
+                <div class="bento-value">{sym_val}</div>
+                <div class="bento-sub">{sym_sub}</div>
+            </div>
+            <div class="bento-card bento-blush">
+                <div class="bento-glyph">✦</div>
+                <div class="bento-label">Confidence:</div>
+                <div class="bento-value">{conf_val}</div>
+                <div class="bento-sub">{conf_sub}</div>
+            </div>
+            <div class="bento-card bento-sage">
+                <div class="bento-glyph">∫</div>
+                <div class="bento-label">Latency:</div>
+                <div class="bento-value">{lat_val}</div>
+                <div class="bento-sub">{lat_sub}</div>
+            </div>
+            <div class="bento-card bento-sky">
+                <div class="bento-glyph">π</div>
+                <div class="bento-label">Status:</div>
+                <div class="bento-value">{status_val}</div>
+                <div class="bento-sub">{status_sub}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 # ==========================================
-# 3. HEADER
+# 3. DARK ESPRESSO SIDEBAR
+# ==========================================
+with st.sidebar:
+    st.markdown(
+        """
+        <div class="sb-brand">∑ formula<span class="sb-brand-dot"></span></div>
+        <div class="sb-tagline">Handwritten math recognition workbench</div>
+        <div class="sb-section">Brush & Segmentation</div>
+        """,
+        unsafe_allow_html=True,
+    )
+    stroke_width = st.slider("Pen thickness", 2, 8, 4)
+    merge_strokes = st.toggle("Merge stacked strokes (=, ÷)", value=True)
+
+    chips_html = "".join(f'<span class="sb-chip">{html.escape(str(c))}</span>' for c in CLASS_NAMES)
+    st.markdown(
+        f"""
+        <div class="sb-section">Model Architecture</div>
+        <div class="sb-spec-grid">
+            <div class="sb-spec">
+                <div class="sb-spec-val">99.33%</div>
+                <div class="sb-spec-lbl">Test accuracy</div>
+            </div>
+            <div class="sb-spec">
+                <div class="sb-spec-val">{len(CLASS_NAMES)}</div>
+                <div class="sb-spec-lbl">Classes</div>
+            </div>
+            <div class="sb-spec">
+                <div class="sb-spec-val">45×45</div>
+                <div class="sb-spec-lbl">Input pixels</div>
+            </div>
+            <div class="sb-spec">
+                <div class="sb-spec-val">CPU</div>
+                <div class="sb-spec-lbl">Runtime</div>
+            </div>
+        </div>
+        <div class="sb-section">Supported Symbols</div>
+        <div class="sb-chips">{chips_html}</div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+# ==========================================
+# 4. TOP PILL BAR & EDITORIAL GREETING
 # ==========================================
 st.markdown(
     """
-    <div class="hero-badge">PYTORCH CNN · 99.33% TEST ACCURACY · OPENCV + SYMPY</div>
-    <h1 class="hero-title">Handwritten Formula Workbench</h1>
-    <p class="hero-sub">Draw a mathematical expression below to segment symbols, classify them in real time, and compute the result.</p>
+    <div class="top-pill-bar">
+        <div class="pill-left">
+            <span class="pill-badge-pink">✦ Studio v2</span>
+            <span>PyTorch CNN · Local CPU Inference</span>
+        </div>
+        <div class="pill-tags">
+            <span class="pill-tag">OpenCV</span>
+            <span class="pill-tag">SymPy</span>
+            <span class="pill-tag">Kaggle Dataset</span>
+            <span class="pill-tag-dark">vaishnavi7-stack</span>
+        </div>
+    </div>
+    <h1 class="hero-title">Draw something <em>curious.</em></h1>
+    <p class="hero-sub">Sketch an arithmetic expression on the grid canvas—we segment each stroke, classify it with a custom CNN, and typeset the answer.</p>
     """,
     unsafe_allow_html=True,
 )
 
 # ==========================================
-# 4. MAIN TWO-COLUMN WORKSPACE
+# 5. MAIN TWO-COLUMN STUDIO
 # ==========================================
-left_col, right_col = st.columns([1.25, 1], gap="large")
+left_col, right_col = st.columns([1.18, 1], gap="large")
 
 with left_col:
-    ctrl1, ctrl2 = st.columns([1.2, 1])
-    with ctrl1:
-        stroke_width = st.slider("Pen thickness", 2, 8, 4)
-    with ctrl2:
-        st.write("")
-        merge_strokes = st.toggle("Merge stacked strokes (=, ÷)", value=True)
+    with st.container(border=True, key="canvas_shell"):
+        st.markdown(
+            """
+            <div class="canvas-header">
+                <span class="canvas-title">Drafting Canvas</span>
+                <span class="canvas-dots">
+                    <span class="dot" style="background:#F5E28B;"></span>
+                    <span class="dot" style="background:#F2CBE2;"></span>
+                    <span class="dot" style="background:#BAC58B;"></span>
+                    <span class="dot" style="background:#BFD6F6;"></span>
+                </span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    canvas_result = st_canvas(
-        fill_color="rgba(0, 0, 0, 0)",
-        stroke_width=stroke_width,
-        stroke_color="#18181B",
-        background_color="#FFFFFF",
-        height=280,
-        width=620,
-        drawing_mode="freedraw",
-        return_image_data=True,
-        key="formula_canvas",
-    )
+        canvas_result = st_canvas(
+            fill_color="rgba(0, 0, 0, 0)",
+            stroke_width=stroke_width,
+            stroke_color="#1B1819",
+            background_color="#FFFFFF",
+            height=265,
+            width=540,
+            drawing_mode="freedraw",
+            return_image_data=True,
+            key="formula_canvas",
+        )
 
-    run_btn = st.button("Recognize & Solve", type="primary")
+        st.markdown(
+            """
+            <div class="hint-row">
+                <span class="hint-lbl">Try sketching:</span>
+                <span class="hint-pill">2 + 3</span>
+                <span class="hint-pill">7 × 4</span>
+                <span class="hint-pill">9 - 5</span>
+                <span class="hint-pill">8 / 2</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    with st.expander("Supported symbol classes"):
-        st.markdown(" ".join(f"`{c}`" for c in CLASS_NAMES))
+    st.write("")
+    run_btn = st.button("✦   Recognize & Solve", type="primary")
 
 with right_col:
     if run_btn:
         if canvas_result.image_data is None:
-            st.warning("Draw a formula on the canvas first.")
+            render_bento_grid("—", "No input", "—", "Average", "—", "CPU pass", "Idle", "Draw first")
+            st.warning("Sketch a formula on the drafting canvas first.")
         else:
             t0 = time.perf_counter()
             rgba = canvas_result.image_data.astype(np.uint8)
@@ -257,13 +678,14 @@ with right_col:
             boxes = [cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 20]
 
             if not boxes:
+                render_bento_grid("0", "Detected", "—", "Average", "—", "CPU pass", "Empty", "Try again")
                 st.warning("No symbols detected. Try drawing with slightly firmer strokes.")
             else:
                 boxes = merge_overlapping_boxes(boxes) if merge_strokes else sorted(boxes, key=lambda b: b[0])
                 annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
                 symbols, confs = [], []
 
-                for x, y, w, h in boxes:
+                for i, (x, y, w, h) in enumerate(boxes):
                     crop = gray[y:y+h, x:x+w]
                     size = max(w, h) + 4
                     square = np.full((size, size), 255, dtype=np.uint8)
@@ -283,63 +705,91 @@ with right_col:
                     symbols.append(sym)
                     confs.append(conf_pct)
 
-                    cv2.rectangle(annotated, (x, y), (x + w, y + h), (24, 24, 27), 2)
+                    # Designer-styled bounding box with buttercream label chip
+                    cv2.rectangle(annotated, (x, y), (x + w, y + h), (27, 24, 25), 2)
+                    label = f"{sym} {conf_pct:.0f}%"
+                    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+                    ly = max(y - 6, th + 6)
+                    cv2.rectangle(annotated, (x, ly - th - 5), (x + tw + 8, ly + 3), (139, 226, 245), -1)
                     cv2.putText(
-                        annotated, f"{sym} {conf_pct:.0f}%", (x, max(y - 6, 14)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (24, 24, 27), 1, cv2.LINE_AA
+                        annotated, label, (x + 4, ly - 1),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (27, 24, 25), 1, cv2.LINE_AA
                     )
 
                 latency_ms = (time.perf_counter() - t0) * 1000
                 avg_conf = sum(confs) / len(confs)
                 latex_expr, result = evaluate_expression(symbols)
 
-                # Rendered formula card
-                st.markdown('<div class="result-card"><div class="card-label">Recognized & Evaluated</div>', unsafe_allow_html=True)
-                if result is not None:
-                    st.latex(f"{latex_expr} = {result}")
-                else:
-                    st.latex(latex_expr)
-                st.markdown("</div>", unsafe_allow_html=True)
-
-                # Engineering metrics
-                st.markdown(
-                    f"""
-                    <div class="metric-row">
-                        <div class="metric-box">
-                            <div class="metric-val">{len(symbols)}</div>
-                            <div class="metric-lbl">Symbols</div>
-                        </div>
-                        <div class="metric-box">
-                            <div class="metric-val">{avg_conf:.1f}%</div>
-                            <div class="metric-lbl">Avg Confidence</div>
-                        </div>
-                        <div class="metric-box">
-                            <div class="metric-val">{latency_ms:.0f} ms</div>
-                            <div class="metric-lbl">CPU Inference</div>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                render_bento_grid(
+                    f"{len(symbols)}",
+                    "Segmented tokens",
+                    f"{avg_conf:.1f}%",
+                    "Mean confidence",
+                    f"{latency_ms:.0f} ms",
+                    "CPU inference",
+                    "Solved" if result is not None else "Parsed",
+                    "SymPy ready" if result is not None else "Symbolic view",
                 )
 
-                # Inspector tabs
-                tab1, tab2 = st.tabs(["Bounding Boxes", "Confidence Breakdown"])
+                with st.container(border=True, key="result_card"):
+                    st.markdown('<div class="card-kicker">Typeset Result</div>', unsafe_allow_html=True)
+                    if result is not None:
+                        st.latex(f"{latex_expr} = {result}")
+                    else:
+                        st.latex(latex_expr)
+
+                    pills_html = "".join(
+                        f'<span class="token-pill" style="background:{PASTEL_CYCLE[i % 4]};">'
+                        f'{html.escape(str(sym))} · {c:.0f}%</span>'
+                        for i, (sym, c) in enumerate(zip(symbols, confs))
+                    )
+                    st.markdown(
+                        f'<div class="card-kicker" style="margin-top:0.25rem;">Detected Tokens</div>'
+                        f'<div class="token-row">{pills_html}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                tab1, tab2 = st.tabs(["Bounding Boxes", "Confidence Bars"])
                 with tab1:
                     st.image(annotated, channels="BGR", use_container_width=True)
                 with tab2:
-                    for sym, c in zip(symbols, confs):
-                        st.progress(min(int(c), 100), text=f"Symbol `{sym}` — {c:.1f}%")
+                    bars_html = "".join(
+                        f"""
+                        <div class="bar-row">
+                            <div class="bar-meta">
+                                <span>{html.escape(str(sym))}</span>
+                                <span>{c:.1f}%</span>
+                            </div>
+                            <div class="bar-track">
+                                <div class="bar-fill" style="width:{min(max(c, 2), 100):.1f}%; background:{PASTEL_CYCLE[i % 4]};"></div>
+                            </div>
+                        </div>
+                        """
+                        for i, (sym, c) in enumerate(zip(symbols, confs))
+                    )
+                    st.markdown(bars_html, unsafe_allow_html=True)
     else:
-        st.markdown(
-            """
-            <div class="result-card">
-                <div class="card-label">Output Preview</div>
-                <p style="color:#71717A; margin:0.5rem 0 0 0; font-size:0.93rem;">
-                    Draw an expression like <code>2 + 3 * 4</code> on the canvas and click
-                    <strong>Recognize & Solve</strong> to inspect the LaTeX output, CPU latency,
-                    and bounding-box detections.
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        render_bento_grid(
+            "—",
+            "Awaiting strokes",
+            "99.3%",
+            "Model test acc",
+            "—",
+            "CPU inference",
+            "Ready",
+            "Draw to begin",
         )
+        with st.container(border=True, key="result_card"):
+            st.markdown(
+                """
+                <div class="card-kicker">Typeset Preview</div>
+                <p style="font-family:'Fraunces',Georgia,serif; font-size:1.15rem; color:#2B2624; margin:0.25rem 0 0.45rem 0;">
+                    Your formula, <em>cleanly typeset.</em>
+                </p>
+                <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
+                    Draw on the grid canvas and press <strong>Recognize & Solve</strong> to view the
+                    rendered LaTeX expression, per-symbol pastel chips, bounding-box crops, and CPU timing.
+                </p>
+                """,
+                unsafe_allow_html=True,
+            )
