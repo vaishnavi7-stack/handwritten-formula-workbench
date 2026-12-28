@@ -42,7 +42,7 @@ st.markdown(
     .block-container {
         padding-top: 1.75rem;
         padding-bottom: 2.5rem;
-        max-width: 1180px;
+        max-width: 1080px;
     }
 
     /* ---------- DARK ESPRESSO SIDEBAR ---------- */
@@ -198,10 +198,10 @@ st.markdown(
     .hero-sub {
         font-size: 0.94rem;
         color: #6B625B;
-        margin: 0 0 1.25rem 0;
+        margin: 0 0 1.2rem 0;
     }
 
-    /* ---------- DRAFTING GRID CANVAS SHELL ---------- */
+    /* ---------- FULL-WIDTH DRAFTING GRID CANVAS SHELL ---------- */
     .st-key-canvas_shell {
         background-color: #FFFDF9;
         background-image:
@@ -210,20 +210,31 @@ st.markdown(
         background-size: 20px 20px;
         border: 1px solid #E5DDD1 !important;
         border-radius: 22px !important;
-        padding: 1rem 1rem 0.9rem 1rem !important;
+        padding: 1rem 1.25rem 0.95rem 1.25rem !important;
         box-shadow: 0 4px 18px rgba(27, 24, 25, 0.035);
+        overflow-x: auto;
+    }
+    .st-key-canvas_shell iframe {
+        display: block;
+        margin: 0 auto;
     }
     .canvas-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 0.55rem;
+        margin-bottom: 0.65rem;
     }
     .canvas-title {
         font-family: 'Fraunces', Georgia, serif;
-        font-size: 1.05rem;
+        font-size: 1.1rem;
         font-weight: 500;
         color: #1B1819;
+    }
+    .canvas-meta {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        color: #8A8078;
+        margin-left: 0.55rem;
     }
     .canvas-dots {
         display: flex;
@@ -236,21 +247,20 @@ st.markdown(
         flex-wrap: wrap;
         gap: 0.4rem;
         align-items: center;
-        margin-top: 0.65rem;
     }
     .hint-lbl {
-        font-size: 0.74rem;
+        font-size: 0.76rem;
         color: #7D736B;
         font-weight: 600;
         margin-right: 0.15rem;
     }
     .hint-pill {
         font-family: 'JetBrains Mono', monospace;
-        font-size: 0.73rem;
+        font-size: 0.74rem;
         background: #F3EDE4;
         color: #3C3632;
         border: 1px solid #E3DACE;
-        padding: 2px 9px;
+        padding: 3px 10px;
         border-radius: 999px;
     }
 
@@ -332,7 +342,7 @@ st.markdown(
         overflow: hidden;
         border-radius: 20px;
         padding: 1rem 1.15rem;
-        min-height: 108px;
+        min-height: 112px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -454,10 +464,10 @@ st.markdown(
         color: #FAF6F0;
         border: none;
         border-radius: 999px;
-        padding: 0.68rem 1.4rem;
+        padding: 0.7rem 1.4rem;
         font-family: 'Plus Jakarta Sans', sans-serif;
         font-weight: 600;
-        font-size: 0.92rem;
+        font-size: 0.94rem;
         letter-spacing: 0.01em;
         width: 100%;
         box-shadow: 0 4px 12px rgba(27, 24, 25, 0.14);
@@ -691,7 +701,7 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
-    stroke_width = st.slider("Pen thickness", 2, 8, 4)
+    stroke_width = st.slider("Pen thickness", 2, 10, 5)
     merge_strokes = st.toggle("Merge stacked strokes (=, ÷)", value=True)
 
     chips_html = "".join(f'<span class="sb-chip">{html.escape(str(c))}</span>' for c in CLASS_NAMES)
@@ -740,133 +750,134 @@ st.markdown(
         </div>
     </div>
     <h1 class="hero-title">Draw something <em>curious.</em></h1>
-    <p class="hero-sub">Sketch an arithmetic expression on the grid canvas—we segment each stroke, classify it with a custom CNN, and typeset the answer.</p>
+    <p class="hero-sub">Sketch an arithmetic expression across the wide grid canvas—we segment each stroke, classify it with a custom CNN, and typeset the answer.</p>
     """,
     unsafe_allow_html=True,
 )
 
 # ==========================================
-# 5. MAIN TWO-COLUMN STUDIO
+# 5. FULL-WIDTH DRAFTING CANVAS
 # ==========================================
-left_col, right_col = st.columns([1.18, 1], gap="large")
-
-with left_col:
-    with st.container(border=True, key="canvas_shell"):
-        st.markdown(
-            """
-            <div class="canvas-header">
+with st.container(border=True, key="canvas_shell"):
+    st.markdown(
+        """
+        <div class="canvas-header">
+            <div>
                 <span class="canvas-title">Drafting Canvas</span>
-                <span class="canvas-dots">
-                    <span class="dot" style="background:#F5E28B;"></span>
-                    <span class="dot" style="background:#F2CBE2;"></span>
-                    <span class="dot" style="background:#BAC58B;"></span>
-                    <span class="dot" style="background:#BFD6F6;"></span>
-                </span>
+                <span class="canvas-meta">860 × 360</span>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            <span class="canvas-dots">
+                <span class="dot" style="background:#F5E28B;"></span>
+                <span class="dot" style="background:#F2CBE2;"></span>
+                <span class="dot" style="background:#BAC58B;"></span>
+                <span class="dot" style="background:#BFD6F6;"></span>
+            </span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        canvas_result = st_canvas(
-            fill_color="rgba(0, 0, 0, 0)",
-            stroke_width=stroke_width,
-            stroke_color="#1B1819",
-            background_color="#FFFFFF",
-            height=265,
-            width=540,
-            drawing_mode="freedraw",
-            return_image_data=True,
-            key="formula_canvas",
-        )
+    canvas_result = st_canvas(
+        fill_color="rgba(0, 0, 0, 0)",
+        stroke_width=stroke_width,
+        stroke_color="#1B1819",
+        background_color="#FFFFFF",
+        height=360,
+        width=860,
+        drawing_mode="freedraw",
+        return_image_data=True,
+        key="formula_canvas",
+    )
 
-        st.markdown(
-            """
-            <div class="hint-row">
-                <span class="hint-lbl">Try sketching:</span>
-                <span class="hint-pill">2 + 3</span>
-                <span class="hint-pill">7 × 4</span>
-                <span class="hint-pill">9 - 5</span>
-                <span class="hint-pill">8 / 2</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.write("")
+st.write("")
+act_left, act_right = st.columns([2.1, 1], vertical_alignment="center")
+with act_left:
+    st.markdown(
+        """
+        <div class="hint-row">
+            <span class="hint-lbl">Try sketching:</span>
+            <span class="hint-pill">12 + 34</span>
+            <span class="hint-pill">7 × 4 - 2</span>
+            <span class="hint-pill">96 / 3</span>
+            <span class="hint-pill">8 + 5</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+with act_right:
     run_btn = st.button("✦   Recognize & Solve", type="primary")
 
-with right_col:
-    if run_btn:
-        if canvas_result.image_data is None:
+st.write("")
+
+# ==========================================
+# 6. RESULTS PANEL (BELOW CANVAS)
+# ==========================================
+res_left, res_right = st.columns([1.2, 1], gap="large")
+
+if run_btn:
+    if canvas_result.image_data is None:
+        with res_left:
             render_readout_card()
+        with res_right:
             render_bento_grid("—", "No input", "—", "Average", "—", "CPU pass", "Idle", "Draw first")
-            st.warning("Sketch a formula on the drafting canvas first.")
-        else:
-            t0 = time.perf_counter()
-            rgba = canvas_result.image_data.astype(np.uint8)
-            gray = cv2.cvtColor(rgba, cv2.COLOR_RGBA2GRAY)
+        st.warning("Sketch a formula on the drafting canvas first.")
+    else:
+        t0 = time.perf_counter()
+        rgba = canvas_result.image_data.astype(np.uint8)
+        gray = cv2.cvtColor(rgba, cv2.COLOR_RGBA2GRAY)
 
-            _, thresh = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY_INV)
-            contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            boxes = [cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 20]
+        _, thresh = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY_INV)
+        contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        boxes = [cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 20]
 
-            if not boxes:
+        if not boxes:
+            with res_left:
                 render_readout_card()
+            with res_right:
                 render_bento_grid("0", "Detected", "—", "Average", "—", "CPU pass", "Empty", "Try again")
-                st.warning("No symbols detected. Try drawing with slightly firmer strokes.")
-            else:
-                boxes = merge_overlapping_boxes(boxes) if merge_strokes else sorted(boxes, key=lambda b: b[0])
-                annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-                symbols, confs = [], []
+            st.warning("No symbols detected. Try drawing with slightly firmer strokes.")
+        else:
+            boxes = merge_overlapping_boxes(boxes) if merge_strokes else sorted(boxes, key=lambda b: b[0])
+            annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+            symbols, confs = [], []
 
-                for x, y, w, h in boxes:
-                    crop = gray[y:y+h, x:x+w]
-                    size = max(w, h) + 4
-                    square = np.full((size, size), 255, dtype=np.uint8)
-                    y_off, x_off = (size - h) // 2, (size - w) // 2
-                    square[y_off:y_off+h, x_off:x_off+w] = crop
+            for x, y, w, h in boxes:
+                crop = gray[y:y+h, x:x+w]
+                size = max(w, h) + 4
+                square = np.full((size, size), 255, dtype=np.uint8)
+                y_off, x_off = (size - h) // 2, (size - w) // 2
+                square[y_off:y_off+h, x_off:x_off+w] = crop
 
-                    resized = cv2.resize(square, (45, 45), interpolation=cv2.INTER_AREA)
-                    _, resized = cv2.threshold(resized, 235, 255, cv2.THRESH_BINARY)
+                resized = cv2.resize(square, (45, 45), interpolation=cv2.INTER_AREA)
+                _, resized = cv2.threshold(resized, 235, 255, cv2.THRESH_BINARY)
 
-                    tensor = transform(Image.fromarray(resized)).unsqueeze(0)
-                    with torch.no_grad():
-                        probs = torch.softmax(model(tensor), dim=1)[0]
-                        conf, idx = torch.max(probs, dim=0)
+                tensor = transform(Image.fromarray(resized)).unsqueeze(0)
+                with torch.no_grad():
+                    probs = torch.softmax(model(tensor), dim=1)[0]
+                    conf, idx = torch.max(probs, dim=0)
 
-                    sym = CLASS_NAMES[idx.item()]
-                    conf_pct = conf.item() * 100
-                    symbols.append(sym)
-                    confs.append(conf_pct)
+                sym = CLASS_NAMES[idx.item()]
+                conf_pct = conf.item() * 100
+                symbols.append(sym)
+                confs.append(conf_pct)
 
-                    cv2.rectangle(annotated, (x, y), (x + w, y + h), (27, 24, 25), 2)
-                    label = f"{sym} {conf_pct:.0f}%"
-                    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
-                    ly = max(y - 6, th + 6)
-                    cv2.rectangle(annotated, (x, ly - th - 5), (x + tw + 8, ly + 3), (139, 226, 245), -1)
-                    cv2.putText(
-                        annotated, label, (x + 4, ly - 1),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (27, 24, 25), 1, cv2.LINE_AA
-                    )
-
-                latency_ms = (time.perf_counter() - t0) * 1000
-                avg_conf = sum(confs) / len(confs)
-                spaced_expr, numbers, raw_digits = extract_readout(symbols)
-                latex_expr, result = evaluate_expression(symbols)
-
-                render_readout_card(spaced_expr, numbers, raw_digits)
-
-                render_bento_grid(
-                    f"{len(symbols)}",
-                    "Segmented tokens",
-                    f"{avg_conf:.1f}%",
-                    "Mean confidence",
-                    f"{latency_ms:.0f} ms",
-                    "CPU inference",
-                    "Solved" if result is not None else "Parsed",
-                    "SymPy ready" if result is not None else "Symbolic view",
+                cv2.rectangle(annotated, (x, y), (x + w, y + h), (27, 24, 25), 2)
+                label = f"{sym} {conf_pct:.0f}%"
+                (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
+                ly = max(y - 6, th + 6)
+                cv2.rectangle(annotated, (x, ly - th - 5), (x + tw + 8, ly + 3), (139, 226, 245), -1)
+                cv2.putText(
+                    annotated, label, (x + 4, ly - 1),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (27, 24, 25), 1, cv2.LINE_AA
                 )
 
+            latency_ms = (time.perf_counter() - t0) * 1000
+            avg_conf = sum(confs) / len(confs)
+            spaced_expr, numbers, raw_digits = extract_readout(symbols)
+            latex_expr, result = evaluate_expression(symbols)
+
+            with res_left:
+                render_readout_card(spaced_expr, numbers, raw_digits)
                 with st.container(border=True, key="result_card"):
                     st.markdown('<div class="card-kicker">Typeset Result</div>', unsafe_allow_html=True)
                     if result is not None:
@@ -885,27 +896,56 @@ with right_col:
                         unsafe_allow_html=True,
                     )
 
-                tab1, tab2 = st.tabs(["Bounding Boxes", "Confidence Bars"])
-                with tab1:
-                    st.image(annotated, channels="BGR", use_container_width=True)
-                with tab2:
-                    bars_html = "".join(
-                        f"""
-                        <div class="bar-row">
-                            <div class="bar-meta">
-                                <span>{html.escape(str(sym))}</span>
-                                <span>{c:.1f}%</span>
-                            </div>
-                            <div class="bar-track">
-                                <div class="bar-fill" style="width:{min(max(c, 2), 100):.1f}%; background:{PASTEL_CYCLE[i % 4]};"></div>
-                            </div>
+            with res_right:
+                render_bento_grid(
+                    f"{len(symbols)}",
+                    "Segmented tokens",
+                    f"{avg_conf:.1f}%",
+                    "Mean confidence",
+                    f"{latency_ms:.0f} ms",
+                    "CPU inference",
+                    "Solved" if result is not None else "Parsed",
+                    "SymPy ready" if result is not None else "Symbolic view",
+                )
+
+            st.write("")
+            tab1, tab2 = st.tabs(["Bounding Boxes", "Confidence Bars"])
+            with tab1:
+                st.image(annotated, channels="BGR", use_container_width=True)
+            with tab2:
+                bars_html = "".join(
+                    f"""
+                    <div class="bar-row">
+                        <div class="bar-meta">
+                            <span>{html.escape(str(sym))}</span>
+                            <span>{c:.1f}%</span>
                         </div>
-                        """
-                        for i, (sym, c) in enumerate(zip(symbols, confs))
-                    )
-                    st.markdown(bars_html, unsafe_allow_html=True)
-    else:
+                        <div class="bar-track">
+                            <div class="bar-fill" style="width:{min(max(c, 2), 100):.1f}%; background:{PASTEL_CYCLE[i % 4]};"></div>
+                        </div>
+                    </div>
+                    """
+                    for i, (sym, c) in enumerate(zip(symbols, confs))
+                )
+                st.markdown(bars_html, unsafe_allow_html=True)
+else:
+    with res_left:
         render_readout_card()
+        with st.container(border=True, key="result_card"):
+            st.markdown(
+                """
+                <div class="card-kicker">Typeset Preview</div>
+                <p style="font-family:'Fraunces',Georgia,serif; font-size:1.15rem; color:#2B2624; margin:0.25rem 0 0.45rem 0;">
+                    Your formula, <em>cleanly typeset.</em>
+                </p>
+                <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
+                    Draw across the wide grid canvas and press <strong>Recognize & Solve</strong> to view the
+                    recognized numbers, LaTeX output, pastel token chips, full-width bounding boxes, and CPU timing.
+                </p>
+                """,
+                unsafe_allow_html=True,
+            )
+    with res_right:
         render_bento_grid(
             "—",
             "Awaiting strokes",
@@ -916,17 +956,3 @@ with right_col:
             "Ready",
             "Draw to begin",
         )
-        with st.container(border=True, key="result_card"):
-            st.markdown(
-                """
-                <div class="card-kicker">Typeset Preview</div>
-                <p style="font-family:'Fraunces',Georgia,serif; font-size:1.15rem; color:#2B2624; margin:0.25rem 0 0.45rem 0;">
-                    Your formula, <em>cleanly typeset.</em>
-                </p>
-                <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
-                    Draw on the grid canvas and press <strong>Recognize & Solve</strong> to view the
-                    recognized numbers, LaTeX output, pastel token chips, bounding boxes, and CPU timing.
-                </p>
-                """,
-                unsafe_allow_html=True,
-            )
