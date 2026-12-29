@@ -1,5 +1,6 @@
 import html
 import json
+import os
 import re
 import time
 import cv2
@@ -142,7 +143,7 @@ st.markdown(
     .sb-chips {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.35rem;
+        gap: 0.3rem;
         margin-top: 0.35rem;
     }
     .sb-chip {
@@ -150,8 +151,8 @@ st.markdown(
         border: 1px solid #3A3334;
         color: #E7DFD5;
         font-family: 'JetBrains Mono', monospace;
-        font-size: 0.72rem;
-        padding: 2px 8px;
+        font-size: 0.7rem;
+        padding: 2px 7px;
         border-radius: 999px;
     }
 
@@ -559,7 +560,7 @@ st.markdown(
 )
 
 # ==========================================
-# 1. MODEL DEFINITION & CACHED LOADER
+# 1. MODEL ARCHITECTURES & CACHED LOADER
 # ==========================================
 class MathSymbolCNN(nn.Module):
     def __init__(self, num_classes):
@@ -579,19 +580,107 @@ class MathSymbolCNN(nn.Module):
         return self.classifier(self.features(x))
 
 
+class SEBlock(nn.Module):
+    def __init__(self, channels, reduction=8):
+        super().__init__()
+        mid = max(channels // reduction, 8)
+        self.se = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1),
+            nn.Flatten(),
+            nn.Linear(channels, mid), nn.ReLU(inplace=True),
+            nn.Linear(mid, channels), nn.Sigmoid(),
+        )
+
+    def forward(self, x):
+        w = self.se(x).view(x.size(0), x.size(1), 1, 1)
+        return x * w
+
+
+class SEBasicBlock(nn.Module):
+    def __init__(self, in_ch, out_ch, stride=1):
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_ch, out_ch, 3, stride=stride, padding=1, bias=False)
+        self.bn1 = nn.BatchNorm2d(out_ch)
+        self.conv2 = nn.Conv2d(out_ch, out_ch, 3, stride=1, padding=1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_ch)
+        self.se = SEBlock(out_ch)
+        self.relu = nn.ReLU(inplace=True)
+
+        self.shortcut = nn.Identity()
+        if stride != 1 or in_ch != out_ch:
+            self.shortcut = nn.Sequential(
+                nn.Conv2d(in_ch, out_ch, 1, stride=stride, bias=False),
+                nn.BatchNorm2d(out_ch),
+            )
+
+    def forward(self, x):
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.se(self.bn2(self.conv2(out)))
+        out = self.relu(out + self.shortcut(x))
+        return out
+
+
+class MiniResNetSE(nn.Module):
+    def __init__(self, num_classes):
+        super().__init__()
+        self.stem = nn.Sequential(
+            nn.Conv2d(1, 32, 3, stride=1, padding=1, bias=False),
+            nn.BatchNorm2d(32),
+            nn.ReLU(inplace=True),
+        )
+        self.layer1 = SEBasicBlock(32, 64, stride=2)
+        self.layer2 = SEBasicBlock(64, 128, stride=2)
+        self.layer3 = SEBasicBlock(128, 256, stride=2)
+        self.head = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1),
+            nn.Flatten(),
+            nn.Dropout(0.3),
+            nn.Linear(256, num_classes),
+        )
+
+    def forward(self, x):
+        x = self.stem(x)
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        return self.head(x)
+
+
 @st.cache_resource
 def load_model():
     with open("outputs/class_names.json", "r") as f:
         class_names = json.load(f)
-    model = MathSymbolCNN(len(class_names))
-    model.load_state_dict(
-        torch.load("outputs/best_math_cnn.pth", map_location="cpu", weights_only=True)
-    )
+
+    metrics = {
+        "architecture": "MathSymbolCNN",
+        "num_classes": len(class_names),
+        "test_accuracy": 97.88,
+        "macro_f1": 97.88,
+        "trainable_params": 0,
+    }
+    if os.path.exists("outputs/metrics.json"):
+        with open("outputs/metrics.json", "r") as f:
+            metrics.update(json.load(f))
+
+    state = torch.load("outputs/best_math_cnn.pth", map_location="cpu", weights_only=True)
+    arch = metrics.get("architecture", "MathSymbolCNN")
+
+    # Auto-detect architecture from state_dict keys if needed
+    if arch == "MiniResNetSE" or any(k.startswith("stem.") for k in state.keys()):
+        model = MiniResNetSE(len(class_names))
+        metrics["architecture"] = "MiniResNetSE"
+    else:
+        model = MathSymbolCNN(len(class_names))
+        metrics["architecture"] = "MathSymbolCNN"
+
+    model.load_state_dict(state)
     model.eval()
-    return model, class_names
+    return model, class_names, metrics
 
 
-model, CLASS_NAMES = load_model()
+model, CLASS_NAMES, METRICS = load_model()
+TEST_ACC_STR = f"{METRICS['test_accuracy']:.2f}%"
+ARCH_NAME = METRICS["architecture"]
 
 transform = transforms.Compose([
     transforms.Resize((45, 45)),
@@ -606,6 +695,13 @@ SYMBOL_MAP = {
     "plus": "+",
     "minus": "-",
     "ascii_124": "|",
+    "X": "x",
+    "[": "(",
+    "]": ")",
+    "{": "(",
+    "}": ")",
+    "e": "E",
+    "infty": "oo",
 }
 
 DISPLAY_MAP = {
@@ -616,6 +712,48 @@ DISPLAY_MAP = {
     "minus": "-",
     "ascii_124": "|",
     "sqrt": "√",
+    "X": "x",
+    "pi": "π",
+    "pm": "±",
+    "gt": ">",
+    "lt": "<",
+    "geq": "≥",
+    "leq": "≤",
+    "neq": "≠",
+    "infty": "∞",
+    "int": "∫",
+    "sum": "∑",
+    "alpha": "α",
+    "beta": "β",
+    "theta": "θ",
+    "Delta": "Δ",
+    "lambda": "λ",
+    "sigma": "σ",
+}
+
+LATEX_MAP = {
+    "times": r"\times",
+    "div": r"\div",
+    "sqrt": r"\sqrt{}",
+    "X": "x",
+    "pi": r"\pi",
+    "pm": r"\pm",
+    "gt": ">",
+    "lt": "<",
+    "geq": r"\ge",
+    "leq": r"\le",
+    "neq": r"\neq",
+    "infty": r"\infty",
+    "int": r"\int",
+    "sum": r"\sum",
+    "alpha": r"\alpha",
+    "beta": r"\beta",
+    "theta": r"\theta",
+    "Delta": r"\Delta",
+    "lambda": r"\lambda",
+    "sigma": r"\sigma",
+    "{": r"\{",
+    "}": r"\}",
 }
 
 PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
@@ -624,7 +762,7 @@ PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
 # 2. SEGMENTATION & EVALUATION HELPERS
 # ==========================================
 def group_contours(contours, merge_strokes=True, overlap_thresh=0.4):
-    """Pair contours with bounding boxes and only merge stacked symbols (=, ÷)."""
+    """Pair contours with bounding boxes and only merge stacked symbols (=, ÷, ±, !, ≤, ≥)."""
     items = []
     for c in contours:
         if cv2.contourArea(c) > 20:
@@ -702,7 +840,7 @@ def split_if_touching(crop, box, median_h, stroke_width):
     left_h = ly[-1] - ly[0] + 1
     right_h = ry[-1] - ry[0] + 1
 
-    # Protect wide single symbols like sqrt (whose right half is just a thin top bar)
+    # Protect wide single symbols like sqrt or infty
     if left_h < 0.5 * h or right_h < 0.5 * h:
         return [(crop, box)]
 
@@ -718,20 +856,71 @@ def split_if_touching(crop, box, median_h, stroke_width):
     return parts if len(parts) == 2 else [(crop, box)]
 
 
+def disambiguate_x_times(symbols):
+    """Use neighbouring context to resolve visually identical 'X' and 'times'."""
+    out = list(symbols)
+    n = len(out)
+    has_eq = "=" in out
+    ops = {"+", "-", "=", "gt", "lt", "geq", "leq", "neq", "div", "times", "pm"}
+
+    for i, s in enumerate(out):
+        prev_s = out[i - 1] if i > 0 else None
+        next_s = out[i + 1] if i < n - 1 else None
+        if s == "X":
+            if prev_s and next_s and prev_s.isdigit() and next_s.isdigit() and not has_eq:
+                out[i] = "times"
+        elif s == "times":
+            if (
+                prev_s is None
+                or next_s is None
+                or prev_s in ops
+                or next_s in ops
+                or prev_s in {"(", "[", "{"}
+                or next_s in {")", "]", "}"}
+            ):
+                out[i] = "X"
+    return out
+
+
 def extract_readout(symbols):
     display_tokens = [DISPLAY_MAP.get(str(s), str(s)) for s in symbols]
     raw = "".join(display_tokens)
-    spaced = re.sub(r"([+\-×÷=/])", r" \1 ", raw)
+    spaced = re.sub(r"([+\-×÷=/<>≤≥≠±])", r" \1 ", raw)
     spaced = re.sub(r"\s+", " ", spaced).strip()
     numbers = re.findall(r"\d+(?:\.\d+)?", raw)
     raw_digits = [str(s) for s in symbols if str(s).isdigit()]
     return spaced, numbers, raw_digits
 
 
-def evaluate_expression(symbols):
+def symbols_to_sympy_string(symbols):
+    """Convert predicted tokens to a valid SymPy string with token-level implicit multiplication."""
     mapped = [SYMBOL_MAP.get(str(s), str(s)) for s in symbols]
-    expr_str = "".join(mapped)
-    expr_str = re.sub(r"(?<=\d|\)|y)(?=y|sqrt|\()", "*", expr_str)
+    right_vars = {"x", "y", "z", "a", "b", "pi", "E", "sqrt", "("}
+    left_vars = {"x", "y", "z", "a", "b", "pi", "E", ")", "!"}
+
+    tokens = []
+    for tok in mapped:
+        if tokens:
+            prev = tokens[-1]
+            prev_is_num = prev.isdigit()
+            curr_is_num = tok.isdigit()
+            if (prev_is_num and tok in right_vars) or (
+                prev in left_vars and (curr_is_num or tok in right_vars)
+            ):
+                tokens.append("*")
+        tokens.append(tok)
+
+    expr_str = "".join(tokens)
+    expr_str = re.sub(r"(\d+)!", r"factorial(\1)", expr_str)
+    return expr_str
+
+
+def fallback_latex(symbols):
+    return " ".join(LATEX_MAP.get(str(s), str(s)) for s in symbols)
+
+
+def evaluate_expression(symbols):
+    expr_str = symbols_to_sympy_string(symbols)
     try:
         if "=" in expr_str:
             parts = expr_str.split("=")
@@ -742,14 +931,15 @@ def evaluate_expression(symbols):
                     evaluate=False,
                 )
                 solve_eq = sp.Eq(sp.sympify(parts[0]), sp.sympify(parts[1]))
-                y_sym = sp.Symbol("y")
-                if y_sym in solve_eq.free_symbols:
-                    sols = sp.solve(solve_eq, y_sym)
+                free_syms = sorted(solve_eq.free_symbols, key=lambda s: s.name)
+                if len(free_syms) == 1:
+                    var = free_syms[0]
+                    sols = sp.solve(solve_eq, var)
                     if sols:
                         sol_str = ", ".join(sp.latex(s) for s in sols)
-                        return sp.latex(display_eq), f"y = {sol_str}"
+                        return sp.latex(display_eq), f"{sp.latex(var)} = {sol_str}"
                 return sp.latex(display_eq), None
-            return expr_str, None
+            return fallback_latex(symbols), None
 
         display_expr = sp.sympify(expr_str, evaluate=False)
         eval_expr = sp.sympify(expr_str)
@@ -760,7 +950,7 @@ def evaluate_expression(symbols):
             return sp.latex(display_expr), val_str
         return sp.latex(display_expr), sp.latex(sp.simplify(eval_expr))
     except Exception:
-        return expr_str, None
+        return fallback_latex(symbols), None
 
 
 def render_readout_card(spaced_expr=None, numbers=None, raw_digits=None):
@@ -860,15 +1050,18 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     stroke_width = st.slider("Pen thickness", 2, 10, 5)
-    merge_strokes = st.toggle("Merge stacked strokes (=, ÷)", value=True)
+    merge_strokes = st.toggle("Merge stacked strokes (=, ÷, !, ±)", value=True)
 
-    chips_html = "".join(f'<span class="sb-chip">{html.escape(str(c))}</span>' for c in CLASS_NAMES)
+    chips_html = "".join(
+        f'<span class="sb-chip">{html.escape(DISPLAY_MAP.get(str(c), str(c)))}</span>'
+        for c in CLASS_NAMES
+    )
     st.markdown(
         f"""
         <div class="sb-section">Model Architecture</div>
         <div class="sb-spec-grid">
             <div class="sb-spec">
-                <div class="sb-spec-val">99.33%</div>
+                <div class="sb-spec-val">{TEST_ACC_STR}</div>
                 <div class="sb-spec-lbl">Test accuracy</div>
             </div>
             <div class="sb-spec">
@@ -876,15 +1069,15 @@ with st.sidebar:
                 <div class="sb-spec-lbl">Classes</div>
             </div>
             <div class="sb-spec">
-                <div class="sb-spec-val">45×45</div>
-                <div class="sb-spec-lbl">Input pixels</div>
+                <div class="sb-spec-val">{html.escape(ARCH_NAME)}</div>
+                <div class="sb-spec-lbl">Backbone</div>
             </div>
             <div class="sb-spec">
                 <div class="sb-spec-val">CPU</div>
                 <div class="sb-spec-lbl">Runtime</div>
             </div>
         </div>
-        <div class="sb-section">Supported Symbols</div>
+        <div class="sb-section">Supported Symbols ({len(CLASS_NAMES)})</div>
         <div class="sb-chips">{chips_html}</div>
         """,
         unsafe_allow_html=True,
@@ -894,11 +1087,11 @@ with st.sidebar:
 # 4. TOP PILL BAR & EDITORIAL GREETING
 # ==========================================
 st.markdown(
-    """
+    f"""
     <div class="top-pill-bar">
         <div class="pill-left">
             <span class="pill-badge-pink">✦ Studio v2</span>
-            <span>PyTorch CNN · Local CPU Inference</span>
+            <span>PyTorch {html.escape(ARCH_NAME)} · {len(CLASS_NAMES)} Classes · CPU Inference</span>
         </div>
         <div class="pill-tags">
             <span class="pill-tag">OpenCV</span>
@@ -908,7 +1101,7 @@ st.markdown(
         </div>
     </div>
     <h1 class="hero-title">Draw something <em>curious.</em></h1>
-    <p class="hero-sub">Sketch an arithmetic expression or equation in <em>y</em> across the grid canvas—we segment each stroke, classify it with a custom CNN, and solve it.</p>
+    <p class="hero-sub">Sketch an arithmetic expression, equation (<em>x, y, z</em>), or Greek/calculus formula—we segment each stroke, classify it with {html.escape(ARCH_NAME)}, and solve it.</p>
     """,
     unsafe_allow_html=True,
 )
@@ -974,10 +1167,10 @@ with act_hints:
         """
         <div class="hint-row">
             <span class="hint-lbl">Try sketching:</span>
-            <span class="hint-pill">y + 1 = 7</span>
-            <span class="hint-pill">sqrt(9)</span>
-            <span class="hint-pill">12 + 34</span>
-            <span class="hint-pill">7 × 4 - 2</span>
+            <span class="hint-pill">x + 1 = 7</span>
+            <span class="hint-pill">2 × 3(7 ÷ 4)</span>
+            <span class="hint-pill">5! + 3</span>
+            <span class="hint-pill">α + β = π</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1021,7 +1214,7 @@ if run_btn:
         else:
             median_h = np.median([it["box"][3] for it in items])
             annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-            symbols, confs = [], []
+            raw_symbols, confs, boxes_out = [], [], []
 
             segments = []
             for item in items:
@@ -1045,11 +1238,13 @@ if run_btn:
                     probs = torch.softmax(model(tensor), dim=1)[0]
                     conf, idx = torch.max(probs, dim=0)
 
-                sym = CLASS_NAMES[idx.item()]
-                conf_pct = conf.item() * 100
-                symbols.append(sym)
-                confs.append(conf_pct)
+                raw_symbols.append(CLASS_NAMES[idx.item()])
+                confs.append(conf.item() * 100)
+                boxes_out.append((x, y, w, h))
 
+            symbols = disambiguate_x_times(raw_symbols)
+
+            for sym, conf_pct, (x, y, w, h) in zip(symbols, confs, boxes_out):
                 cv2.rectangle(annotated, (x, y), (x + w, y + h), (27, 24, 25), 2)
                 label = f"{sym} {conf_pct:.0f}%"
                 (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
@@ -1077,7 +1272,7 @@ if run_btn:
 
                     pills_html = "".join(
                         f'<span class="token-pill" style="background:{PASTEL_CYCLE[i % 4]};">'
-                        f'{html.escape(str(sym))} · {c:.0f}%</span>'
+                        f'{html.escape(DISPLAY_MAP.get(str(sym), str(sym)))} · {c:.0f}%</span>'
                         for i, (sym, c) in enumerate(zip(symbols, confs))
                     )
                     st.markdown(
@@ -1107,7 +1302,7 @@ if run_btn:
                     f"""
                     <div class="bar-row">
                         <div class="bar-meta">
-                            <span>{html.escape(str(sym))}</span>
+                            <span>{html.escape(DISPLAY_MAP.get(str(sym), str(sym)))}</span>
                             <span>{c:.1f}%</span>
                         </div>
                         <div class="bar-track">
@@ -1139,7 +1334,7 @@ else:
         render_bento_grid(
             "—",
             "Awaiting strokes",
-            "99.3%",
+            TEST_ACC_STR,
             "Model test acc",
             "—",
             "CPU inference",

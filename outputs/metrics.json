@@ -1,0 +1,13 @@
+{
+  "architecture": "MiniResNetSE",
+  "num_classes": 44,
+  "trainable_params": 1240580,
+  "test_accuracy": 97.68,
+  "macro_f1": 97.5,
+  "cpu_latency_ms": 4.76,
+  "val_benchmark": {
+    "BaselineMLP": 0.7357,
+    "MathSymbolCNN": 97.06,
+    "MiniResNetSE": 97.54
+  }
+}
