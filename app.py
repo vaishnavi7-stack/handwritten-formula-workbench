@@ -57,6 +57,32 @@ st.markdown(
     section[data-testid="stSidebar"] [data-testid="stWidgetLabel"] p {
         color: #EDE7DF !important;
     }
+
+    /* Visible blush accents on dark-sidebar slider & toggle */
+    section[data-testid="stSidebar"] [data-baseweb="slider"] [role="slider"] {
+        background-color: #F2CBE2 !important;
+        border: 2px solid #FAF6F0 !important;
+        box-shadow: 0 0 0 2px rgba(242, 203, 226, 0.25);
+    }
+    section[data-testid="stSidebar"] [data-baseweb="slider"] div[data-testid="stSliderThumbValue"] {
+        color: #FAF6F0 !important;
+    }
+    section[data-testid="stSidebar"] div[data-testid="stSliderTickBar"] {
+        color: #A29992 !important;
+    }
+    section[data-testid="stSidebar"] div[role="checkbox"],
+    section[data-testid="stSidebar"] label[data-baseweb="checkbox"] > div:first-child {
+        background-color: #4A4244 !important;
+        border: 1px solid #6E6364 !important;
+    }
+    section[data-testid="stSidebar"] label[data-baseweb="checkbox"]:has(input:checked) > div:first-child {
+        background-color: #F2CBE2 !important;
+        border-color: #F2CBE2 !important;
+    }
+    section[data-testid="stSidebar"] label[data-baseweb="checkbox"]:has(input:checked) > div:first-child > div {
+        background-color: #1B1819 !important;
+    }
+
     .sb-brand {
         font-family: 'Fraunces', Georgia, serif;
         font-size: 1.65rem;
@@ -554,6 +580,7 @@ DISPLAY_MAP = {
     "plus": "+",
     "minus": "-",
     "ascii_124": "|",
+    "sqrt": "√",
 }
 
 PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
@@ -592,15 +619,34 @@ def extract_readout(symbols):
 def evaluate_expression(symbols):
     mapped = [SYMBOL_MAP.get(str(s), str(s)) for s in symbols]
     expr_str = "".join(mapped)
-    if "=" in expr_str:
-        return expr_str, None
+    expr_str = re.sub(r"(?<=\d|\)|y)(?=y|sqrt|\()", "*", expr_str)
     try:
-        expr = sp.sympify(expr_str)
-        val = expr.evalf()
-        if val.is_number:
-            val_str = str(int(val)) if val == int(val) else f"{float(val):.4g}"
-            return sp.latex(expr), val_str
-        return sp.latex(expr), str(sp.simplify(expr))
+        if "=" in expr_str:
+            parts = expr_str.split("=")
+            if len(parts) == 2 and all(p.strip() for p in parts):
+                display_eq = sp.Eq(
+                    sp.sympify(parts[0], evaluate=False),
+                    sp.sympify(parts[1], evaluate=False),
+                    evaluate=False,
+                )
+                solve_eq = sp.Eq(sp.sympify(parts[0]), sp.sympify(parts[1]))
+                y_sym = sp.Symbol("y")
+                if y_sym in solve_eq.free_symbols:
+                    sols = sp.solve(solve_eq, y_sym)
+                    if sols:
+                        sol_str = ", ".join(sp.latex(s) for s in sols)
+                        return sp.latex(display_eq), f"y = {sol_str}"
+                return sp.latex(display_eq), None
+            return expr_str, None
+
+        display_expr = sp.sympify(expr_str, evaluate=False)
+        eval_expr = sp.sympify(expr_str)
+        val = eval_expr.evalf()
+        if val.is_number and val.is_real and val.is_finite:
+            val_f = float(val)
+            val_str = str(int(val_f)) if val_f.is_integer() else f"{val_f:.4g}"
+            return sp.latex(display_expr), val_str
+        return sp.latex(display_expr), sp.latex(sp.simplify(eval_expr))
     except Exception:
         return expr_str, None
 
@@ -750,7 +796,7 @@ st.markdown(
         </div>
     </div>
     <h1 class="hero-title">Draw something <em>curious.</em></h1>
-    <p class="hero-sub">Sketch an arithmetic expression across the wide grid canvas—we segment each stroke, classify it with a custom CNN, and typeset the answer.</p>
+    <p class="hero-sub">Sketch an arithmetic expression or equation in <em>y</em> across the wide grid canvas—we segment each stroke, classify it with a custom CNN, and solve it.</p>
     """,
     unsafe_allow_html=True,
 )
@@ -796,10 +842,10 @@ with act_left:
         """
         <div class="hint-row">
             <span class="hint-lbl">Try sketching:</span>
+            <span class="hint-pill">y + 1 = 7</span>
+            <span class="hint-pill">sqrt(9)</span>
             <span class="hint-pill">12 + 34</span>
             <span class="hint-pill">7 × 4 - 2</span>
-            <span class="hint-pill">96 / 3</span>
-            <span class="hint-pill">8 + 5</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -881,7 +927,8 @@ if run_btn:
                 with st.container(border=True, key="result_card"):
                     st.markdown('<div class="card-kicker">Typeset Result</div>', unsafe_allow_html=True)
                     if result is not None:
-                        st.latex(f"{latex_expr} = {result}")
+                        sep = r"\;\Rightarrow\;" if "=" in latex_expr else "="
+                        st.latex(f"{latex_expr} {sep} {result}")
                     else:
                         st.latex(latex_expr)
 
@@ -940,7 +987,7 @@ else:
                 </p>
                 <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
                     Draw across the wide grid canvas and press <strong>Recognize & Solve</strong> to view the
-                    recognized numbers, LaTeX output, pastel token chips, full-width bounding boxes, and CPU timing.
+                    recognized numbers, LaTeX solution, pastel token chips, full-width bounding boxes, and CPU timing.
                 </p>
                 """,
                 unsafe_allow_html=True,
