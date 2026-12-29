@@ -623,22 +623,99 @@ PASTEL_CYCLE = ["#F5E28B", "#BFD6F6", "#BAC58B", "#F2CBE2"]
 # ==========================================
 # 2. SEGMENTATION & EVALUATION HELPERS
 # ==========================================
-def merge_overlapping_boxes(boxes, overlap_thresh=0.4):
-    if not boxes:
+def group_contours(contours, merge_strokes=True, overlap_thresh=0.4):
+    """Pair contours with bounding boxes and only merge stacked symbols (=, ÷)."""
+    items = []
+    for c in contours:
+        if cv2.contourArea(c) > 20:
+            items.append({"box": list(cv2.boundingRect(c)), "contours": [c]})
+    if not items:
         return []
-    boxes = sorted(boxes, key=lambda b: b[0])
-    merged = [list(boxes[0])]
-    for x, y, w, h in boxes[1:]:
-        px, py, pw, ph = merged[-1]
-        overlap = min(px + pw, x + w) - max(px, x)
-        min_w = max(min(pw, w), 1)
-        if overlap / min_w >= overlap_thresh:
+
+    items.sort(key=lambda it: it["box"][0])
+    if not merge_strokes:
+        return items
+
+    median_h = np.median([it["box"][3] for it in items])
+
+    def is_stackable(b):
+        _, _, w, h = b
+        return (h / max(w, 1)) < 0.75 or h < 0.35 * median_h
+
+    merged = [items[0]]
+    for curr in items[1:]:
+        px, py, pw, ph = merged[-1]["box"]
+        x, y, w, h = curr["box"]
+
+        h_overlap = min(px + pw, x + w) - max(px, x)
+        v_overlap = min(py + ph, y + h) - max(py, y)
+        h_ratio = h_overlap / max(min(pw, w), 1)
+        v_ratio = max(v_overlap, 0) / max(min(ph, h), 1)
+
+        if h_ratio >= overlap_thresh and v_ratio < 0.25 and (
+            is_stackable(merged[-1]["box"]) or is_stackable(curr["box"])
+        ):
             nx, ny = min(px, x), min(py, y)
             nx2, ny2 = max(px + pw, x + w), max(py + ph, y + h)
-            merged[-1] = [nx, ny, nx2 - nx, ny2 - ny]
+            merged[-1]["box"] = [nx, ny, nx2 - nx, ny2 - ny]
+            merged[-1]["contours"].extend(curr["contours"])
         else:
-            merged.append([x, y, w, h])
-    return [tuple(b) for b in merged]
+            merged.append(curr)
+
+    return merged
+
+
+def isolate_symbol_crop(gray, item):
+    """Mask out neighbouring strokes that bleed into the bounding rectangle."""
+    x, y, w, h = item["box"]
+    mask = np.zeros((h, w), dtype=np.uint8)
+    shifted = [c - np.array([[[x, y]]]) for c in item["contours"]]
+    cv2.drawContours(mask, shifted, -1, 255, thickness=cv2.FILLED)
+    mask = cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=1)
+
+    raw_crop = gray[y:y+h, x:x+w]
+    return np.where(mask == 255, raw_crop, 255).astype(np.uint8)
+
+
+def split_if_touching(crop, box, median_h, stroke_width):
+    """Split two accidentally touching digits at their thinnest vertical valley."""
+    x, y, w, h = box
+    if (w / max(h, 1)) <= 1.45 or h < 0.45 * median_h:
+        return [(crop, box)]
+
+    ink = (crop < 180).astype(np.uint8)
+    col_sum = ink.sum(axis=0)
+    start, end = int(w * 0.25), int(w * 0.75)
+    if end <= start:
+        return [(crop, box)]
+
+    split_col = start + int(np.argmin(col_sum[start:end]))
+    if col_sum[split_col] > max(3, int(stroke_width * 1.4)):
+        return [(crop, box)]
+
+    left_ink, right_ink = ink[:, :split_col], ink[:, split_col:]
+    if not left_ink.any() or not right_ink.any():
+        return [(crop, box)]
+
+    ly = np.where(left_ink.any(axis=1))[0]
+    ry = np.where(right_ink.any(axis=1))[0]
+    left_h = ly[-1] - ly[0] + 1
+    right_h = ry[-1] - ry[0] + 1
+
+    # Protect wide single symbols like sqrt (whose right half is just a thin top bar)
+    if left_h < 0.5 * h or right_h < 0.5 * h:
+        return [(crop, box)]
+
+    parts = []
+    for sub_crop, x_offset in [(crop[:, :split_col], 0), (crop[:, split_col:], split_col)]:
+        ys, xs = np.where(sub_crop < 180)
+        if len(xs) == 0:
+            continue
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        parts.append((sub_crop[y0:y1, x0:x1], (x + x_offset + x0, y + y0, x1 - x0, y1 - y0)))
+
+    return parts if len(parts) == 2 else [(crop, box)]
 
 
 def extract_readout(symbols):
@@ -933,22 +1010,29 @@ if run_btn:
 
         _, thresh = cv2.threshold(gray, 180, 255, cv2.THRESH_BINARY_INV)
         contours, _ = cv2.findContours(thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        boxes = [cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 20]
+        items = group_contours(contours, merge_strokes=merge_strokes)
 
-        if not boxes:
+        if not items:
             with res_left:
                 render_readout_card()
             with res_right:
                 render_bento_grid("0", "Detected", "—", "Average", "—", "CPU pass", "Empty", "Try again")
             st.warning("No symbols detected. Try drawing with slightly firmer strokes.")
         else:
-            boxes = merge_overlapping_boxes(boxes) if merge_strokes else sorted(boxes, key=lambda b: b[0])
+            median_h = np.median([it["box"][3] for it in items])
             annotated = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
             symbols, confs = [], []
 
-            for x, y, w, h in boxes:
-                crop = gray[y:y+h, x:x+w]
-                size = max(w, h) + 4
+            segments = []
+            for item in items:
+                isolated = isolate_symbol_crop(gray, item)
+                segments.extend(
+                    split_if_touching(isolated, tuple(item["box"]), median_h, stroke_width)
+                )
+
+            for crop, (x, y, w, h) in segments:
+                pad = max(8, int(max(w, h) * 0.22))
+                size = max(w, h) + 2 * pad
                 square = np.full((size, size), 255, dtype=np.uint8)
                 y_off, x_off = (size - h) // 2, (size - w) // 2
                 square[y_off:y_off+h, x_off:x_off+w] = crop
