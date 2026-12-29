@@ -227,7 +227,7 @@ st.markdown(
         margin: 0 0 1.2rem 0;
     }
 
-    /* ---------- FULL-WIDTH DRAFTING GRID CANVAS SHELL ---------- */
+    /* ---------- DRAFTING GRID CANVAS SHELL ---------- */
     .st-key-canvas_shell {
         background-color: #FFFDF9;
         background-image:
@@ -484,7 +484,7 @@ st.markdown(
         border-radius: 999px;
     }
 
-    /* ---------- PRIMARY PILL BUTTON ---------- */
+    /* ---------- PILL BUTTONS ---------- */
     div.stButton > button[kind="primary"] {
         background-color: #1B1819;
         color: #FAF6F0;
@@ -504,6 +504,23 @@ st.markdown(
         transform: translateY(-1px);
     }
 
+    div.stButton > button[kind="secondary"] {
+        background-color: #FFFFFF;
+        color: #1B1819;
+        border: 1px solid #D8CFC2;
+        border-radius: 999px;
+        padding: 0.7rem 1.2rem;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-weight: 600;
+        font-size: 0.92rem;
+        width: 100%;
+        transition: background-color 0.15s ease;
+    }
+    div.stButton > button[kind="secondary"]:hover {
+        background-color: #F3EDE4;
+        border-color: #1B1819;
+    }
+
     button[data-baseweb="tab"] {
         font-family: 'Plus Jakarta Sans', sans-serif;
         font-weight: 600;
@@ -517,6 +534,24 @@ st.markdown(
     [data-testid="stImage"] img {
         border-radius: 14px;
         border: 1px solid #E5DDD1;
+    }
+
+    /* ---------- MOBILE LAYOUT POLISH ---------- */
+    @media (max-width: 640px) {
+        .block-container {
+            padding-top: 1rem;
+            padding-left: 0.85rem;
+            padding-right: 0.85rem;
+        }
+        .hero-title {
+            font-size: 1.75rem;
+        }
+        .readout-split {
+            grid-template-columns: 1fr;
+        }
+        .st-key-canvas_shell {
+            padding: 0.7rem 0.6rem !important;
+        }
     }
     </style>
     """,
@@ -796,21 +831,41 @@ st.markdown(
         </div>
     </div>
     <h1 class="hero-title">Draw something <em>curious.</em></h1>
-    <p class="hero-sub">Sketch an arithmetic expression or equation in <em>y</em> across the wide grid canvas—we segment each stroke, classify it with a custom CNN, and solve it.</p>
+    <p class="hero-sub">Sketch an arithmetic expression or equation in <em>y</em> across the grid canvas—we segment each stroke, classify it with a custom CNN, and solve it.</p>
     """,
     unsafe_allow_html=True,
 )
 
 # ==========================================
-# 5. FULL-WIDTH DRAFTING CANVAS
+# 5. RESPONSIVE DRAFTING CANVAS
 # ==========================================
+if "canvas_key" not in st.session_state:
+    st.session_state.canvas_key = 0
+
+size_col1, size_col2 = st.columns([1.4, 1], vertical_alignment="center")
+with size_col1:
+    st.markdown(
+        '<span class="hint-lbl">Canvas size (switch to Compact on phone):</span>',
+        unsafe_allow_html=True,
+    )
+with size_col2:
+    canvas_mode = st.segmented_control(
+        "Canvas size",
+        options=["Wide (PC)", "Compact (Phone)"],
+        default="Wide (PC)",
+        label_visibility="collapsed",
+    )
+
+is_compact = canvas_mode == "Compact (Phone)"
+canvas_w, canvas_h = (330, 260) if is_compact else (860, 360)
+
 with st.container(border=True, key="canvas_shell"):
     st.markdown(
-        """
+        f"""
         <div class="canvas-header">
             <div>
                 <span class="canvas-title">Drafting Canvas</span>
-                <span class="canvas-meta">860 × 360</span>
+                <span class="canvas-meta">{canvas_w} × {canvas_h}</span>
             </div>
             <span class="canvas-dots">
                 <span class="dot" style="background:#F5E28B;"></span>
@@ -828,16 +883,16 @@ with st.container(border=True, key="canvas_shell"):
         stroke_width=stroke_width,
         stroke_color="#1B1819",
         background_color="#FFFFFF",
-        height=360,
-        width=860,
+        height=canvas_h,
+        width=canvas_w,
         drawing_mode="freedraw",
         return_image_data=True,
-        key="formula_canvas",
+        key=f"formula_canvas_{st.session_state.canvas_key}_{'mob' if is_compact else 'pc'}",
     )
 
 st.write("")
-act_left, act_right = st.columns([2.1, 1], vertical_alignment="center")
-with act_left:
+act_hints, act_clear, act_run = st.columns([2.2, 0.75, 1.15], vertical_alignment="center")
+with act_hints:
     st.markdown(
         """
         <div class="hint-row">
@@ -850,7 +905,11 @@ with act_left:
         """,
         unsafe_allow_html=True,
     )
-with act_right:
+with act_clear:
+    if st.button("Clear", type="secondary"):
+        st.session_state.canvas_key += 1
+        st.rerun()
+with act_run:
     run_btn = st.button("✦   Recognize & Solve", type="primary")
 
 st.write("")
@@ -986,7 +1045,7 @@ else:
                     Your formula, <em>cleanly typeset.</em>
                 </p>
                 <p style="font-size:0.86rem; color:#6B625B; margin:0; line-height:1.5;">
-                    Draw across the wide grid canvas and press <strong>Recognize & Solve</strong> to view the
+                    Draw across the grid canvas and press <strong>Recognize & Solve</strong> to view the
                     recognized numbers, LaTeX solution, pastel token chips, full-width bounding boxes, and CPU timing.
                 </p>
                 """,
