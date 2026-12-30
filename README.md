@@ -39,7 +39,7 @@ Trained on a curated **44-class** single-symbol and stackable subset of `xainano
 
 | Model | Params | Val Accuracy | Test Accuracy | Macro F1 | CPU Latency (1 symbol) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `BaselineMLP` | ~0.55M | *(update from Kaggle log)* | — | — | — |
+| `BaselineMLP` | ~0.55M | Not recorded in `metrics.json` | — | — | — |
 | `MathSymbolCNN` (3-Block CNN) | ~0.88M | 97.06% | — | — | — |
 | **`MiniResNetSE` (Deployed)** | **1.24M** | **97.54%** | **97.68%** | **97.50%** | **4.76 ms** |
 

@@ -68,7 +68,7 @@ st.markdown(
     section[data-testid="stSidebar"] [data-baseweb="slider"] div[data-testid="stSliderThumbValue"] {
         color: #FAF6F0 !important;
     }
-    section[data-testid="stSidebar"] div[data-testid="stSliderTickBar"] {
+    section[data-testid="stSidebar"] div[data-baseweb="slider"] [data-testid="stSliderTickBar"] {
         color: #A29992 !important;
     }
     section[data-testid="stSidebar"] div[role="checkbox"],
@@ -143,7 +143,7 @@ st.markdown(
     .sb-chips {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.3rem;
+        gap: 0.35rem;
         margin-top: 0.35rem;
     }
     .sb-chip {
@@ -654,8 +654,8 @@ def load_model():
     metrics = {
         "architecture": "MathSymbolCNN",
         "num_classes": len(class_names),
-        "test_accuracy": 97.88,
-        "macro_f1": 97.88,
+        "test_accuracy": 97.68,
+        "macro_f1": 97.50,
         "trainable_params": 0,
     }
     if os.path.exists("outputs/metrics.json"):
@@ -665,7 +665,6 @@ def load_model():
     state = torch.load("outputs/best_math_cnn.pth", map_location="cpu", weights_only=True)
     arch = metrics.get("architecture", "MathSymbolCNN")
 
-    # Auto-detect architecture from state_dict keys if needed
     if arch == "MiniResNetSE" or any(k.startswith("stem.") for k in state.keys()):
         model = MiniResNetSE(len(class_names))
         metrics["architecture"] = "MiniResNetSE"
@@ -702,6 +701,11 @@ SYMBOL_MAP = {
     "}": ")",
     "e": "E",
     "infty": "oo",
+    "gt": ">",
+    "lt": "<",
+    "geq": ">=",
+    "leq": "<=",
+    "neq": "!=",
 }
 
 DISPLAY_MAP = {
@@ -840,7 +844,6 @@ def split_if_touching(crop, box, median_h, stroke_width):
     left_h = ly[-1] - ly[0] + 1
     right_h = ry[-1] - ry[0] + 1
 
-    # Protect wide single symbols like sqrt or infty
     if left_h < 0.5 * h or right_h < 0.5 * h:
         return [(crop, box)]
 
@@ -893,9 +896,20 @@ def extract_readout(symbols):
 
 
 def symbols_to_sympy_string(symbols):
-    """Convert predicted tokens to a valid SymPy string with token-level implicit multiplication."""
-    mapped = [SYMBOL_MAP.get(str(s), str(s)) for s in symbols]
-    right_vars = {"x", "y", "z", "a", "b", "pi", "E", "sqrt", "("}
+    """Convert predicted tokens to a SymPy string with sqrt(), factorials, and inequalities."""
+    mapped = []
+    i = 0
+    while i < len(symbols):
+        tok = str(symbols[i])
+        if tok == "sqrt" and i + 1 < len(symbols):
+            nxt = SYMBOL_MAP.get(str(symbols[i + 1]), str(symbols[i + 1]))
+            mapped.append(f"sqrt({nxt})")
+            i += 2
+            continue
+        mapped.append(SYMBOL_MAP.get(tok, tok))
+        i += 1
+
+    right_vars = {"x", "y", "z", "a", "b", "pi", "E", "("}
     left_vars = {"x", "y", "z", "a", "b", "pi", "E", ")", "!"}
 
     tokens = []
@@ -904,8 +918,9 @@ def symbols_to_sympy_string(symbols):
             prev = tokens[-1]
             prev_is_num = prev.isdigit()
             curr_is_num = tok.isdigit()
-            if (prev_is_num and tok in right_vars) or (
-                prev in left_vars and (curr_is_num or tok in right_vars)
+            curr_is_fn = tok.startswith("sqrt(")
+            if (prev_is_num and (tok in right_vars or curr_is_fn)) or (
+                prev in left_vars and (curr_is_num or tok in right_vars or curr_is_fn)
             ):
                 tokens.append("*")
         tokens.append(tok)
@@ -921,7 +936,31 @@ def fallback_latex(symbols):
 
 def evaluate_expression(symbols):
     expr_str = symbols_to_sympy_string(symbols)
+    ineq_ops = ("<=", ">=", "!=", "<", ">")
     try:
+        for op in ineq_ops:
+            if op in expr_str:
+                parts = expr_str.split(op, 1)
+                if len(parts) == 2 and all(p.strip() for p in parts):
+                    lhs = sp.sympify(parts[0])
+                    rhs = sp.sympify(parts[1])
+                    rel_map = {
+                        "<=": sp.LessThan,
+                        ">=": sp.GreaterThan,
+                        "!=": sp.Ne,
+                        "<": sp.StrictLessThan,
+                        ">": sp.StrictGreaterThan,
+                    }
+                    rel = rel_map[op](lhs, rhs)
+                    latex_rel = sp.latex(rel)
+                    free_syms = sorted(rel.free_symbols, key=lambda s: s.name)
+                    if len(free_syms) == 1:
+                        sol = sp.solve_univariate_inequality(rel, free_syms[0], relational=False)
+                        return latex_rel, sp.latex(sol)
+                    if not free_syms:
+                        return latex_rel, "True" if bool(rel) else "False"
+                    return latex_rel, None
+
         if "=" in expr_str:
             parts = expr_str.split("=")
             if len(parts) == 2 and all(p.strip() for p in parts):
@@ -1168,9 +1207,9 @@ with act_hints:
         <div class="hint-row">
             <span class="hint-lbl">Try sketching:</span>
             <span class="hint-pill">x + 1 = 7</span>
-            <span class="hint-pill">2 × 3(7 ÷ 4)</span>
-            <span class="hint-pill">5! + 3</span>
-            <span class="hint-pill">α + β = π</span>
+            <span class="hint-pill">√4 + 3</span>
+            <span class="hint-pill">x > 3</span>
+            <span class="hint-pill">2π4 = y ÷ 5</span>
         </div>
         """,
         unsafe_allow_html=True,
